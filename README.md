@@ -4,6 +4,8 @@ UAS Visualisasi Data · Muhammad Ghazi Rakhmadi · 2410817310009 · Teknologi In
 
 > **Dua pertiga omzet datang dari satu produk, dan pasar terbesar di dekat toko justru paling belum tergarap.**
 
+**Demo live (Streamlit):** https://penjualan-bkmt-kab-kotabaru.streamlit.app/
+
 ![Dashboard Power BI](screenshots/dashboard_powerbi.png)
 
 ## 1. Problem
@@ -45,7 +47,7 @@ Dashboard berisi **3 slicer** (Bulan, Kategori Produk, Kecamatan), **5 kartu KPI
 | 5 | Porsi saluran | Donat | 10 | Penjualan per hari | Batang vertikal |
 
 - **Power BI (utama):** [`dashboard/Dashboard.pbix`](dashboard/Dashboard.pbix), ekspor PDF-nya [`dashboard/Dashboard.pdf`](dashboard/Dashboard.pdf). Data tiga tabel, measure DAX, tema, dan 10 skrip visual Python ada di [`powerbi/`](powerbi/), panduan visual Python-nya di [`powerbi/python_visuals/PANDUAN_VISUAL_PYTHON.md`](powerbi/python_visuals/PANDUAN_VISUAL_PYTHON.md). Visual Python butuh Python + pandas + matplotlib di komputer pembuka.
-- **Streamlit:** [`streamlit/app.py`](streamlit/app.py) berisi 10 grafik Plotly interaktif (hover, zoom, klik grafik untuk menyaring seluruh dashboard) dengan isi dan nomor visual yang sama seperti Power BI, plus filter multi-pilih dan unduhan CSV. Versi statis lama ada di `streamlit/app_statis.py`. Jalankan di komputer sendiri:
+- **Streamlit:** [demo live](https://penjualan-bkmt-kab-kotabaru.streamlit.app/), kode di [`streamlit/app.py`](streamlit/app.py), berisi 10 grafik Plotly interaktif (hover, zoom, klik grafik untuk menyaring seluruh dashboard) dengan isi dan nomor visual yang sama seperti Power BI, plus filter multi-pilih dan unduhan CSV. Versi statis lama ada di `streamlit/app_statis.py`. Jalankan di komputer sendiri:
   ```bash
   pip install -r streamlit/requirements.txt
   streamlit run streamlit/app.py
