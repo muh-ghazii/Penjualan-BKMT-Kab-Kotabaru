@@ -44,7 +44,7 @@ Dashboard berisi **3 slicer** (Bulan, Kategori Produk, Kecamatan), **5 kartu KPI
 | 4 | Peta kecamatan | Peta koroplet | 9 | Kategori × kecamatan | Peta panas |
 | 5 | Porsi saluran | Donat | 10 | Penjualan per hari | Batang vertikal |
 
-- **Power BI (utama):** [`dashboard/Dashboard.pbix`](dashboard/Dashboard.pbix), ekspor PDF-nya [`dashboard/Dashboard.pdf`](dashboard/Dashboard.pdf). Data tiga tabel, measure DAX, tema, dan 10 skrip visual Python ada di [`powerbi/`](powerbi/), panduannya di [`powerbi/PANDUAN_POWERBI.md`](powerbi/PANDUAN_POWERBI.md). Visual Python butuh Python + pandas + matplotlib di komputer pembuka.
+- **Power BI (utama):** [`dashboard/Dashboard.pbix`](dashboard/Dashboard.pbix), ekspor PDF-nya [`dashboard/Dashboard.pdf`](dashboard/Dashboard.pdf). Data tiga tabel, measure DAX, tema, dan 10 skrip visual Python ada di [`powerbi/`](powerbi/), panduan visual Python-nya di [`powerbi/python_visuals/PANDUAN_VISUAL_PYTHON.md`](powerbi/python_visuals/PANDUAN_VISUAL_PYTHON.md). Visual Python butuh Python + pandas + matplotlib di komputer pembuka.
 - **Streamlit:** [`streamlit/app.py`](streamlit/app.py) berisi 10 grafik Plotly interaktif (hover, zoom, klik grafik untuk menyaring seluruh dashboard) dengan isi dan nomor visual yang sama seperti Power BI, plus filter multi-pilih dan unduhan CSV. Versi statis lama ada di `streamlit/app_statis.py`. Jalankan di komputer sendiri:
   ```bash
   pip install -r streamlit/requirements.txt
@@ -85,12 +85,12 @@ scripts/             analisis.py (pengolahan + KPI + uji), render_visual.py (10 
 Gambar Visualisasi/  10 visualisasi PNG (sama dengan dashboard dan laporan)
 dashboard/           Dashboard.pbix + Dashboard.pdf (Power BI), index.html + data.js (web statis)
 streamlit/           app.py + requirements.txt (dashboard Streamlit)
-powerbi/             data, measure DAX, tema, 10 skrip visual Python, panduan
+powerbi/             data, measure DAX, tema, 10 skrip visual Python + panduannya
 screenshots/         tangkapan layar dashboard Power BI, Streamlit, dan web
 laporan/             laporan UAS (.pdf, .docx)
 presentasi/          PPT 10 slide
 poster/              poster A3
-referensi/           PDF 9 artikel jurnal + daftar sumber web daftar pustaka
+referensi/           daftar sumber web untuk daftar pustaka (PDF)
 ```
 
 ## Menjalankan ulang
