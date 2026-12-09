@@ -165,9 +165,8 @@ if trx == 0:
 
 # ------------------------------------------------------------------ helper grafik
 TINGGI = 430          # tinggi standar tiap grafik (px)
-TINGGI_B3 = 480       # baris 3 (peta, heatmap, donat, 100%) sedikit lebih tinggi
+TINGGI_B3 = 480       # baris 3 (peta, heatmap, donat) sedikit lebih tinggi
 JUDUL_LEBAR = 58      # batas karakter per baris judul (kolom 1/3 lebar)
-JUDUL_SEMPIT = 34     # batas karakter per baris judul (kolom 1/4 lebar)
 
 
 def rb(v):
@@ -250,7 +249,7 @@ def grup(df, by, **agg):
 # ------------------------------------------------------------------ 10 grafik, disusun sama seperti dashboard Power BI dan laporan:
 #   baris 1 (waktu)  : Visual 1, 6, 10
 #   baris 2 (produk) : Visual 2, 3, 7
-#   baris 3 (wilayah, saluran) : Visual 4, 9, 5, 8
+#   baris 3 (wilayah, saluran) : Visual 4, 9, 5, lalu Visual 8 sendiri selebar halaman di bawahnya
 # Jenis grafik, warna, urutan, dan judul mengikuti skrip powerbi/python_visuals/v01..v10 (gambar di laporan).
 tab_dash, tab_data = st.tabs(["Dashboard", "Data transaksi"])
 with tab_dash:
@@ -409,7 +408,7 @@ with tab_dash:
                     dn["Kategori Produk"], ("%.1f" % dn_rata).replace(".", ",")))
 
     st.markdown("##### Di mana dan lewat jalur apa penjualan terjadi?")
-    c1, c2, c3, c4 = st.columns(4)
+    c1, c2, c3 = st.columns(3)
 
     # Visual 4 · Peta koroplet: penjualan per kecamatan
     with c1:
@@ -441,8 +440,7 @@ with tab_dash:
                                          hoverlabel=dict(namelength=-1, bgcolor="white", font=dict(color=INK, size=12)),
                                          showlegend=False))
         urut = pk.sort_values("T", ascending=False).reset_index(drop=True)
-        rapikan(fig, "4 · Peta Penjualan per Kecamatan",
-                tinggi=TINGGI_B3, legend=False, lebar=JUDUL_SEMPIT)
+        rapikan(fig, "4 · Peta Penjualan per Kecamatan", tinggi=TINGGI_B3, legend=False)
         fig.update_xaxes(visible=False, range=[115.45, 116.62], domain=[0, 0.42], scaleanchor="y", scaleratio=1)
         fig.update_yaxes(visible=False, range=[-4.80, -2.25])
         # Daftar kecamatan di samping peta (sama seperti visual 4 di laporan)
@@ -458,7 +456,7 @@ with tab_dash:
                               font=dict(size=8.5, color=INK2)))
         fig.update_layout(shapes=shapes, annotations=list(fig.layout.annotations) + notes)
         catatan_bawah(fig, "Warna = total penjualan. Abu-abu = belum ada transaksi. P. Laut Sigam belum terpisah di peta GADM, "
-                           "warnanya digabung dengan P. Laut Utara.", lebar=62)
+                           "warnanya digabung dengan P. Laut Utara.", lebar=80)
         st.plotly_chart(fig, width="stretch", config={"displaylogo": False}, theme=None)
         insight("<b>%s</b> terbesar (%s; %s)%s. Terkecil <b>%s</b> (%s)." % (
             urut.loc[0, "Kecamatan"], jt(urut.loc[0, "T"]), pct(urut.loc[0, "T"] / tot_kec),
@@ -476,10 +474,10 @@ with tab_dash:
             colorscale=[[0, "#F4F8FE"], [0.5, "#86B6EF"], [1, "#1C5CAB"]],
             text=[["%d" % round(v * 100) for v in row] for row in pr.values], texttemplate="%{text}", textfont=dict(size=11),
             customdata=pv.values, hovertemplate="<b>%{y}</b> · %{x}<br>%{z:.1%} dari penjualan kecamatan<br>Rp%{customdata:,.0f}<extra></extra>"))
-        rapikan(fig, "9 · Komposisi Kategori Produk di Setiap Kecamatan", tinggi=TINGGI_B3, legend=False, lebar=JUDUL_SEMPIT)
+        rapikan(fig, "9 · Komposisi Kategori Produk di Setiap Kecamatan", tinggi=TINGGI_B3, legend=False)
         fig.update_yaxes(autorange="reversed", showgrid=False, ticks="")
         fig.update_xaxes(showgrid=False, side="bottom", ticks="")
-        catatan_bawah(fig, "Tiap baris = 100%. Angka = % nilai penjualan di dalam tiap kecamatan.", lebar=62)
+        catatan_bawah(fig, "Tiap baris = 100%. Angka = % nilai penjualan di dalam tiap kecamatan.", lebar=80)
         st.plotly_chart(fig, width="stretch", config={"displaylogo": False}, theme=None)
         if "Setelan" in pr.columns and len(pr):
             s = pr["Setelan"]
@@ -502,8 +500,7 @@ with tab_dash:
             labels=d["Saluran Penjualan"], values=d["T"], hole=0.62, sort=False, direction="clockwise", rotation=0,
             marker=dict(colors=cols, line=dict(color="white", width=2)), textinfo="none", domain=dict(x=[0, 0.5], y=[0.05, 0.95]),
             hovertemplate="<b>%{label}</b><br>Rp%{value:,.0f} (%{percent})<extra></extra>"))
-        rapikan(fig, "5 · Porsi Penjualan per Saluran",
-                tinggi=TINGGI_B3, legend=False, lebar=JUDUL_SEMPIT)
+        rapikan(fig, "5 · Porsi Penjualan per Saluran", tinggi=TINGGI_B3, legend=False)
         shapes = []
         notes = [dict(x=0.25, y=0.5, xref="paper", yref="paper", showarrow=False, xanchor="center",
                       text="<b>%s</b><br><span style='font-size:10px;color:%s'>total</span>" % (jt(tot_s), INK2), font=dict(size=13, color=INK))]
@@ -521,8 +518,8 @@ with tab_dash:
             d.loc[0, "Saluran Penjualan"], jt(d.loc[0, "T"]), pct(d.loc[0, "T"] / tot_s),
             (", diikuti " + " dan ".join("%s (%s)" % (r["Saluran Penjualan"], pct(r["T"] / tot_s)) for _, r in d.iloc[1:].iterrows())) if len(d) > 1 else ""))
 
-    # Visual 8 · Batang bertumpuk 100%: metode pembayaran di setiap saluran
-    with c4:
+    # Visual 8 · Batang bertumpuk 100%: metode pembayaran di setiap saluran (sendiri, selebar baris di atasnya)
+    with st.container():
         URUT_SAL = ["WhatsApp", "Via Pengurus BKMT", "Langsung"]
         pv = p.pivot_table(index="Saluran Penjualan", columns="Metode Pembayaran", values="ID Transaksi", aggfunc="count", fill_value=0)
         pv = pv.reindex([s for s in URUT_SAL if s in pv.index] + [s for s in pv.index if s not in URUT_SAL])
@@ -532,10 +529,10 @@ with tab_dash:
             fig.add_bar(name=mtd, y=list(pr.index), x=pr[mtd].values, orientation="h",
                         marker=dict(color={"Transfer": BLUE, "Tunai": ORANGE}.get(mtd, GRAY_D), line=dict(color="white", width=1.5)),
                         text=[pct(v) if v > 0.06 else "" for v in pr[mtd].values], textposition="inside", insidetextanchor="middle",
-                        textfont=dict(color="white", size=10), textangle=0, customdata=pv[mtd].values,
+                        textfont=dict(color="white", size=12), textangle=0, customdata=pv[mtd].values,
                         hovertemplate="<b>%{y}</b><br>" + mtd + ": %{x:.1%} (%{customdata} transaksi)<extra></extra>")
-        rapikan(fig, "8 · Metode Pembayaran di Setiap Saluran", tinggi=TINGGI_B3, lebar=JUDUL_SEMPIT)
-        fig.update_layout(barmode="stack", bargap=0.45, legend=dict(orientation="h", x=0.5, xanchor="center", y=-0.12, traceorder="normal"))
+        rapikan(fig, "8 · Metode Pembayaran di Setiap Saluran", tinggi=360)
+        fig.update_layout(barmode="stack", bargap=0.4, legend=dict(orientation="h", x=0.5, xanchor="center", y=-0.12, traceorder="normal"))
         fig.update_xaxes(range=[0, 1.001], tickvals=[0, .2, .4, .6, .8, 1], tickformat=".0%", showgrid=False)
         fig.update_yaxes(autorange="reversed", showgrid=False)
         klik(fig, "g8", "f_sal", "y")
