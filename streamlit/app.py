@@ -2,7 +2,8 @@
 
 Fitur interaktif:
   - filter multi-pilih (bulan, kategori, kecamatan, saluran, metode pembayaran) di sidebar
-  - 10 grafik Plotly: hover tooltip, zoom, pan, simpan sebagai gambar, klik legenda
+  - 10 grafik Plotly yang jenis, urutan, warna, dan judulnya sama dengan laporan (skrip powerbi/python_visuals)
+  - hover tooltip, zoom, pan, simpan sebagai gambar, klik legenda
   - klik batang/bagian grafik untuk memfilter seluruh dashboard (cross-filter)
   - tab tabel data + unduh CSV
 
@@ -15,6 +16,7 @@ Versi statis lama (gambar PNG matplotlib) ada di streamlit/app_statis.py.
 import base64
 import json
 import re
+import textwrap
 import zlib
 from pathlib import Path
 
@@ -28,7 +30,8 @@ DATA = ROOT / "powerbi" / "BKMT_PowerBI_Data.xlsx"
 PETA_SRC = ROOT / "powerbi" / "python_visuals" / "v04_peta_kecamatan.py"
 
 BLUE, ORANGE, AQUA = "#2A78D6", "#EB6834", "#1BAF7A"
-GRAY, INK, INK2, GRID = "#C9C8C2", "#111827", "#4B5563", "#E6E5E0"
+GRAY, GRAY_D = "#C9C8C2", "#8D8C86"
+INK, INK2, GRID = "#111827", "#4B5563", "#E6E5E0"
 PALET = [BLUE, ORANGE, AQUA, "#8D8C86", "#9B59B6", "#F2B134", "#D6336C"]
 HARI = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"]
 
@@ -161,17 +164,55 @@ if trx == 0:
 
 
 # ------------------------------------------------------------------ helper grafik
-def rapikan(fig, judul, tinggi=420, legend=True):
+TINGGI = 430          # tinggi standar tiap grafik (px)
+TINGGI_B3 = 480       # baris 3 (peta, heatmap, donat, 100%) sedikit lebih tinggi
+JUDUL_LEBAR = 58      # batas karakter per baris judul (kolom 1/3 lebar)
+JUDUL_SEMPIT = 42     # batas karakter per baris judul (kolom 1/4 lebar)
+
+
+def rb(v):
+    return "Rp" + ribuan(v / 1e3) + " rb"
+
+
+def rapikan(fig, judul, tinggi=TINGGI, legend=True, lebar=JUDUL_LEBAR):
+    """Gaya bersama: judul berupa kalimat temuan (rata kiri, dibungkus otomatis), latar putih, grid tipis."""
+    baris = textwrap.wrap(judul, lebar) or [judul]
     fig.update_layout(
-        title=dict(text="<b>%s</b>" % judul, x=0.0, xanchor="left", font=dict(size=14, color=INK)),
-        height=tinggi, margin=dict(l=10, r=10, t=60, b=10), template="plotly_white",
+        title=dict(text="<b>%s</b>" % "<br>".join(baris), x=0.0, xanchor="left", xref="paper",
+                   y=1, yref="container", yanchor="top", pad=dict(t=12),
+                   font=dict(size=14, color=INK)),
+        height=tinggi, margin=dict(l=10, r=10, t=44 + 20 * len(baris), b=40), template="plotly_white",
         font=dict(color=INK), showlegend=legend, hoverlabel=dict(bgcolor="white", font=dict(color=INK)),
         paper_bgcolor="#FFFFFF", plot_bgcolor="#FFFFFF",
         legend=dict(orientation="h", y=-0.18, x=0, font=dict(color=INK)),
     )
-    fig.update_xaxes(gridcolor=GRID, zeroline=False)
+    fig.update_xaxes(gridcolor=GRID, zeroline=False, linecolor=GRID)
     fig.update_yaxes(gridcolor=GRID, zeroline=False)
     return fig
+
+
+def sumbu_jt(fig, batas, sumbu="y"):
+    """Sumbu nilai mulai dari nol dengan label 'RpX jt' (seperti grafik di laporan)."""
+    langkah = next(s for s in (1e6, 2e6, 5e6, 10e6, 25e6, 50e6, 100e6, 250e6) if batas / s <= 8) if batas > 0 else 1e6
+    nilai = [i * langkah for i in range(int(batas // langkah) + 1)]
+    upd = dict(range=[0, max(batas, 1)], tickvals=nilai, ticktext=["Rp%d jt" % round(v / 1e6) for v in nilai])
+    (fig.update_yaxes if sumbu == "y" else fig.update_xaxes)(**upd)
+
+
+def sumbu_rb(fig, batas):
+    langkah = next(s for s in (50e3, 100e3, 200e3, 500e3, 1e6) if batas / s <= 6) if batas > 0 else 100e3
+    nilai = [i * langkah for i in range(int(batas // langkah) + 1)]
+    fig.update_yaxes(range=[0, max(batas, 1)], tickvals=nilai, ticktext=["Rp%d rb" % round(v / 1e3) for v in nilai])
+
+
+def catatan_bawah(fig, teks, ruang=30):
+    """Catatan kecil di pojok kiri bawah grafik (pengganti fig.text pada versi matplotlib).
+    ruang = tinggi (px) yang disisakan untuk label sumbu-x di atas catatan."""
+    baris = textwrap.wrap(teks, 90)
+    b = ruang + 14 * len(baris) + 6
+    fig.update_layout(margin=dict(b=b))
+    fig.add_annotation(text="<br>".join(baris), xref="paper", yref="paper", x=0, y=0, xanchor="left", yanchor="bottom",
+                       yshift=-(b - 4), showarrow=False, font=dict(size=9.5, color=INK2), align="left")
 
 
 def minta_filter(kolom_state, nilai):
@@ -206,242 +247,306 @@ def grup(df, by, **agg):
     return df.groupby(by, as_index=False).agg(**agg)
 
 
-# ------------------------------------------------------------------ 10 grafik, urut 1-10 dari kiri ke kanan, atas ke bawah
+# ------------------------------------------------------------------ 10 grafik, disusun sama seperti dashboard Power BI dan laporan:
+#   baris 1 (waktu)  : Visual 1, 6, 10
+#   baris 2 (produk) : Visual 2, 3, 7
+#   baris 3 (wilayah, saluran) : Visual 4, 9, 5, 8
+# Jenis grafik, warna, urutan, dan judul mengikuti skrip powerbi/python_visuals/v01..v10 (gambar di laporan).
 tab_dash, tab_data = st.tabs(["Dashboard", "Data transaksi"])
 with tab_dash:
+    st.markdown("##### Kapan penjualan tinggi dan rendah?")
     c1, c2, c3 = st.columns(3)
 
-    # 1
+    # Visual 1 · Grafik garis: tren penjualan bulanan
     with c1:
         d = grup(p, ["Bulan", "Bulan Urut"], T=("Total", "sum")).sort_values("Bulan Urut")
         d["parsial"] = d["Bulan"].isin(PARSIAL)
         fig = go.Figure(go.Scatter(
             x=d["Bulan"], y=d["T"], mode="lines+markers+text", line=dict(color=BLUE, width=2.5),
             marker=dict(size=9, color=["white" if x else BLUE for x in d["parsial"]], line=dict(color=BLUE, width=2)),
-            text=[jt(v) for v in d["T"]], textposition="top center", textfont=dict(size=10),
+            text=[jt(v) for v in d["T"]], textposition="top center", textfont=dict(size=9),
             customdata=[[jt(v), "bulan parsial" if x else "bulan penuh"] for v, x in zip(d["T"], d["parsial"])],
             hovertemplate="<b>%{x}</b><br>Penjualan: %{customdata[0]}<br>%{customdata[1]}<extra></extra>"))
         pen = d[~d["parsial"]]
         jdl = "1 · Tren penjualan bulanan"
-        if len(pen) > 1:
+        if len(pen) >= 1:
             hi, lo = pen.loc[pen["T"].idxmax()], pen.loc[pen["T"].idxmin()]
             jdl = "1 · Tren bulanan: tertinggi %s (%s), terendah %s (%s)" % (hi["Bulan"], jt(hi["T"]), lo["Bulan"], jt(lo["T"]))
         rapikan(fig, jdl, legend=False)
-        fig.update_yaxes(range=[0, d["T"].max() * 1.2], tickprefix="Rp", ticksuffix=" jt", tickformat=".0f", tickvals=None)
-        fig.update_yaxes(tickformat=",.0s")
-        fig.update_xaxes(categoryorder="array", categoryarray=list(d["Bulan"]))
-        fig.update_layout(annotations=[dict(text="○ = bulan parsial (belum sebulan penuh)", xref="paper", yref="paper",
-                                            x=0, y=-0.22, showarrow=False, font=dict(size=10, color=INK2))])
+        sumbu_jt(fig, d["T"].max() * 1.18)
+        fig.update_xaxes(categoryorder="array", categoryarray=list(d["Bulan"]), tickangle=-45, showgrid=False)
+        catatan_bawah(fig, "○ = bulan parsial (data belum sebulan penuh), tidak dihitung sebagai tertinggi/terendah.", ruang=62)
         klik(fig, "g1", "f_bulan", "x")
         if len(pen) >= 2:
-            a, b = pen.iloc[0], pen.iloc[-1]
-            arah = "naik" if b["T"] > a["T"] else "turun"
-            ubah = abs(b["T"] / a["T"] - 1) if a["T"] else 0
-            insight("Penjualan bulan penuh %s dari %s (%s) ke %s (%s), sekitar %s. Puncaknya %s dengan %s, terendah %s dengan %s. "
-                    "Bulan parsial tidak dibandingkan karena datanya belum sebulan penuh." % (
-                        arah, a["Bulan"], jt(a["T"]), b["Bulan"], jt(b["T"]), pct(ubah), hi["Bulan"], jt(hi["T"]), lo["Bulan"], jt(lo["T"])))
+            insight("Penjualan bulan penuh berkisar %s (%s) sampai %s (%s), dengan rata-rata %s per bulan. "
+                    "Titik berongga menandai bulan parsial." % (jt(lo["T"]), lo["Bulan"], jt(hi["T"]), hi["Bulan"], jt(pen["T"].mean())))
         else:
             insight("Total penjualan pada pilihan ini %s. Pilih lebih dari satu bulan penuh untuk melihat arah tren." % jt(d["T"].sum()))
 
-    # 2
+    # Visual 6 · Grafik garis dua seri: transfer dan tunai per bulan
     with c2:
-        d = grup(p, "Kategori Produk", T=("Total", "sum")).sort_values("T")
+        d = grup(p, ["Bulan", "Bulan Urut", "Metode Pembayaran"], T=("Total", "sum"))
+        pv = d.pivot_table(index=["Bulan Urut", "Bulan"], columns="Metode Pembayaran", values="T",
+                           aggfunc="sum", fill_value=0).sort_index(level=0)
+        bln = list(pv.index.get_level_values(1))
+        fig = go.Figure()
+        for mtd in [m for m in ("Transfer", "Tunai") if m in pv.columns] + [m for m in pv.columns if m not in ("Transfer", "Tunai")]:
+            c = {"Transfer": BLUE, "Tunai": ORANGE}.get(mtd, GRAY_D)
+            fig.add_trace(go.Scatter(
+                x=bln, y=pv[mtd].values, mode="lines+markers", name=mtd, line=dict(color=c, width=2.5),
+                marker=dict(size=8, color=["white" if b in PARSIAL else c for b in bln], line=dict(color=c, width=2)),
+                customdata=[mtd] * len(bln),
+                hovertemplate="<b>%{x}</b><br>" + mtd + ": Rp%{y:,.0f}<extra></extra>"))
+        rapikan(fig, "6 · Transfer dan tunai per bulan")
+        sumbu_jt(fig, pv.values.max() * 1.15)
+        fig.update_xaxes(categoryorder="array", categoryarray=bln, tickangle=-45, showgrid=False)
+        fig.update_layout(legend=dict(orientation="h", x=0, y=1.0, yanchor="bottom", bgcolor="rgba(0,0,0,0)"))
+        catatan_bawah(fig, "○ = bulan parsial (data belum sebulan penuh).", ruang=62)
+        klik(fig, "g6", "f_met", "customdata")
+        mt = d.groupby("Metode Pembayaran")["T"].sum()
+        teks = "Transfer %s dan tunai %s dari total nilai penjualan." % (
+            pct(mt.get("Transfer", 0) / mt.sum()), pct(mt.get("Tunai", 0) / mt.sum()))
+        if {"Transfer", "Tunai"} <= set(pv.columns) and len(pv) > 1:
+            bt = pv["Tunai"].idxmax()
+            teks += " Penjualan tunai tertinggi pada %s (%s, dibanding transfer %s)." % (
+                bt[1], jt(pv.loc[bt, "Tunai"]), jt(pv.loc[bt, "Transfer"]))
+        insight(teks)
+
+    # Visual 10 · Batang vertikal: rata-rata penjualan per hari dalam seminggu
+    with c3:
+        h = grup(p, ["Hari", "Hari Urut"], T=("Total", "sum"))
+        h = pd.DataFrame({"Hari": HARI}).merge(h[["Hari", "T"]], on="Hari", how="left").fillna({"T": 0})
+        h["N"] = h["Hari"].map(kal.groupby("Hari").size()).fillna(0)
+        h = h[h["N"] > 0].reset_index(drop=True)
+        h["Rata"] = h["T"] / h["N"]
+        i_lo, i_hi = int(h["Rata"].idxmin()), int(h["Rata"].idxmax())
         fig = go.Figure(go.Bar(
-            x=d["T"], y=d["Kategori Produk"], orientation="h", marker_color=BLUE,
-            text=[jt(v) for v in d["T"]], textposition="outside",
-            hovertemplate="<b>%{y}</b><br>Penjualan: Rp%{x:,.0f}<extra></extra>"))
-        rapikan(fig, "2 · Penjualan per kategori produk (klik untuk filter)", legend=False)
-        fig.update_xaxes(range=[0, d["T"].max() * 1.25], tickformat=",.0s")
-        klik(fig, "g2", "f_kat", "y")
+            x=h["Hari"], y=h["Rata"], marker_color=[ORANGE if i == i_lo else GRAY for i in range(len(h))],
+            text=["%d" % round(v / 1e3) for v in h["Rata"]], textposition="outside",
+            customdata=h[["N"]], hovertemplate="<b>%{x}</b><br>Rata-rata per hari: Rp%{y:,.0f}<br>(%{customdata[0]} hari kalender)<extra></extra>"))
+        lo, hi = h.loc[i_lo], h.loc[i_hi]
+        rapikan(fig, "10 · Terendah %s (%s/hari), tertinggi %s (%s/hari)" % (lo["Hari"], rb(lo["Rata"]), hi["Hari"], rb(hi["Rata"])), legend=False)
+        sumbu_rb(fig, h["Rata"].max() * 1.15)
+        fig.update_xaxes(categoryorder="array", categoryarray=HARI, showgrid=False)
+        catatan_bawah(fig, "Rata-rata penjualan per hari kalender; hari tanpa transaksi ikut dihitung. Label = Rp ribu.")
+        st.plotly_chart(fig, width="stretch", config={"displaylogo": False}, theme=None)
+        rata_harian = h["T"].sum() / h["N"].sum()
+        insight("<b>%s</b> tertinggi (%s per hari), <b>%s</b> terendah (%s), %s di bawah %s dan %s di bawah rata-rata harian (%s)." % (
+            hi["Hari"], rb(hi["Rata"]), lo["Hari"], rb(lo["Rata"]), pct(1 - lo["Rata"] / hi["Rata"], 0), hi["Hari"],
+            pct(1 - lo["Rata"] / rata_harian, 0), rb(rata_harian)))
+
+    st.markdown("##### Produk apa yang menopang pendapatan?")
+    c1, c2, c3 = st.columns(3)
+
+    # Visual 2 · Batang horizontal: penjualan per kategori produk
+    with c1:
+        d = grup(p, "Kategori Produk", T=("Total", "sum")).sort_values("T").reset_index(drop=True)
         tot_k = d["T"].sum()
+        fig = go.Figure(go.Bar(
+            x=d["T"], y=d["Kategori Produk"], orientation="h",
+            marker_color=[BLUE if i == len(d) - 1 else GRAY for i in range(len(d))],
+            text=["%s  (%s)" % (jt(v), pct(v / tot_k)) for v in d["T"]], textposition="outside",
+            hovertemplate="<b>%{y}</b><br>Penjualan: Rp%{x:,.0f}<extra></extra>"))
         t1 = d.iloc[-1]
+        rapikan(fig, "2 · %s menyumbang %s penjualan" % (t1["Kategori Produk"], pct(t1["T"] / tot_k)), legend=False)
+        sumbu_jt(fig, d["T"].max() * 1.45, sumbu="x")
+        fig.update_yaxes(showgrid=False)
+        klik(fig, "g2", "f_kat", "y")
         if len(d) > 1:
-            t2 = d.iloc[-2]
-            insight("<b>%s</b> menyumbang %s penjualan (%s), disusul %s (%s). Dua kategori teratas menguasai %s dari total." % (
-                t1["Kategori Produk"], pct(t1["T"] / tot_k), jt(t1["T"]), t2["Kategori Produk"], jt(t2["T"]), pct((t1["T"] + t2["T"]) / tot_k)))
+            insight("<b>%s</b> menyumbang %s atau %s penjualan. Kategori lain jika digabung hanya %s." % (
+                t1["Kategori Produk"], jt(t1["T"]), pct(t1["T"] / tot_k), pct(1 - t1["T"] / tot_k)))
         else:
             insight("Hanya kategori <b>%s</b> pada pilihan ini, total %s." % (t1["Kategori Produk"], jt(t1["T"])))
 
-    # 3
-    with c3:
-        d = grup(p, "Jenis Produk", T=("Total", "sum")).sort_values("T")
-        fig = go.Figure(go.Bar(
-            x=d["T"], y=d["Jenis Produk"], orientation="h", marker_color=BLUE,
-            text=[jt(v) for v in d["T"]], textposition="outside",
-            hovertemplate="<b>%{y}</b><br>Penjualan: Rp%{x:,.0f}<extra></extra>"))
-        rapikan(fig, "3 · Penjualan per jenis produk", legend=False)
-        fig.update_xaxes(range=[0, d["T"].max() * 1.25], tickformat=",.0s")
-        fig.update_yaxes(automargin=True)
-        st.plotly_chart(fig, width="stretch", config={"displaylogo": False}, theme=None)
-        tot_j = d["T"].sum()
-        j1, j0 = d.iloc[-1], d.iloc[0]
-        insight("Jenis terlaris <b>%s</b> dengan %s (%s). %s" % (j1["Jenis Produk"], jt(j1["T"]), pct(j1["T"] / tot_j),
-                ("Terendah <b>%s</b> hanya %s (%s)." % (j0["Jenis Produk"], jt(j0["T"]), pct(j0["T"] / tot_j))) if len(d) > 1 else ""))
-
-    c1, c2, c3 = st.columns(3)
-
-    # 4
-    with c1:
-        pk = grup(p, "Kecamatan", T=("Total", "sum")).merge(K[["Kecamatan", "Nama Peta", "Penduduk 2024"]], on="Kecamatan")
-        pk["Per Jiwa"] = pk["T"] / pk["Penduduk 2024"]
-        per_peta = pk.groupby("Nama Peta")["T"].sum()
-        vmax = max(per_peta.max(), 1)
-        info = {n: pk[pk["Nama Peta"] == n] for n in per_peta.index}
-        skala = [[0, "#CDE2FB"], [0.4, "#6DA7EC"], [0.7, "#2A78D6"], [1, "#104281"]]
-        fig = go.Figure()
-        for nama, cincin in PETA.items():
-            ada = nama in per_peta.index
-            nilai = per_peta[nama] if ada else 0
-            if ada:
-                baris = info[nama]
-                tip = "<br>".join("%s: %s (%s)" % (r["Kecamatan"], jt(r["T"]), pct(r["T"] / total)) for _, r in baris.iterrows())
-                hover = "<b>%s</b><br>%s<extra></extra>" % (nama, tip)
-                warna = px.colors.sample_colorscale(skala, [nilai / vmax])[0]
-            else:
-                hover = "<b>%s</b><br>belum ada transaksi<extra></extra>" % nama
-                warna = "#F1F0EC"
-            for r in cincin:
-                xs, ys = [q[0] for q in r], [q[1] for q in r]
-                fig.add_trace(go.Scatter(x=xs, y=ys, mode="lines", fill="toself", fillcolor=warna, line=dict(color="white", width=0.6),
-                                         hoveron="fills", hovertemplate=hover, showlegend=False))
-        # Legenda gradasi di samping peta: gelap = porsi penjualan besar, terang = kecil (dalam % dari total)
-        pmax = vmax / total * 100
-        fig.add_trace(go.Scatter(
-            x=[116.0, 116.0], y=[-3.5, -3.5], mode="markers", hoverinfo="skip", showlegend=False,
-            marker=dict(size=0.1, opacity=0, color=[0, pmax], cmin=0, cmax=pmax,
-                        colorscale=skala, showscale=True,
-                        colorbar=dict(title=dict(text="% penjualan", side="top", font=dict(color=INK, size=11)),
-                                      orientation="v", thickness=14, len=0.75, x=1.0, xanchor="left", y=0.5,
-                                      tickmode="array", tickvals=[pmax * i / 4 for i in range(5)],
-                                      ticktext=[pct(pmax * i / 4 / 100, 0 if pmax >= 8 else 1) for i in range(5)],
-                                      tickfont=dict(color=INK, size=11), outlinewidth=0))))
-        rapikan(fig, "4 · Peta penjualan per kecamatan", legend=False)
-        fig.update_xaxes(visible=False, range=[115.45, 116.62], scaleanchor="y", scaleratio=1)
-        fig.update_yaxes(visible=False, range=[-4.80, -2.25])
-        fig.update_layout(margin=dict(l=0, r=0, t=50, b=0))
-        st.plotly_chart(fig, width="stretch", config={"displaylogo": False}, theme=None)
-        urut = pk.sort_values("T", ascending=False)
-        st.caption("Terbesar: **%s** (%s). Biru lebih gelap = penjualan lebih besar; abu-abu = belum ada transaksi. "
-                   "P. Laut Sigam digabung dengan P. Laut Utara pada peta GADM." % (urut.iloc[0]["Kecamatan"], pct(urut.iloc[0]["T"] / total)))
-        top3 = urut["T"].head(3).sum() / total
-        pj = pk.sort_values("Per Jiwa", ascending=False).iloc[0]
-        insight("<b>%s</b> terbesar dengan %s penjualan; tiga kecamatan teratas menguasai %s. Per penduduk, <b>%s</b> tertinggi "
-                "(Rp%s per jiwa), jadi kecamatan terbesar belum tentu yang paling tergarap." % (
-                    urut.iloc[0]["Kecamatan"], pct(urut.iloc[0]["T"] / total), pct(top3), pj["Kecamatan"], ribuan(pj["Per Jiwa"])))
-
-    # 5
+    # Visual 3 · Batang vertikal: penjualan per jenis produk
     with c2:
-        d = grup(p, "Saluran Penjualan", T=("Total", "sum")).sort_values("T", ascending=False)
-        fig = go.Figure(go.Pie(
-            labels=d["Saluran Penjualan"], values=d["T"], hole=0.55, sort=False, marker=dict(colors=PALET),
-            textinfo="percent", hovertemplate="<b>%{label}</b><br>Rp%{value:,.0f} (%{percent})<extra></extra>"))
-        rapikan(fig, "5 · Saluran penjualan")
-        fig.update_layout(legend=dict(orientation="h", y=-0.05))
-        klik(fig, "g5", "f_sal", "label")
-        s1 = d.iloc[0]
-        insight("Saluran utama <b>%s</b> dengan %s penjualan (%s)%s." % (
-            s1["Saluran Penjualan"], pct(s1["T"] / d["T"].sum()), jt(s1["T"]),
-            (", disusul %s (%s)" % (d.iloc[1]["Saluran Penjualan"], pct(d.iloc[1]["T"] / d["T"].sum()))) if len(d) > 1 else ""))
+        d = grup(p, "Jenis Produk", T=("Total", "sum")).sort_values("T", ascending=False).reset_index(drop=True)
+        SINGKAT = {"Setelan 3 in 1 (Baju, Rok, Selendang)": "Setelan<br>3 in 1"}
+        nama = [SINGKAT.get(n, "<br>".join(textwrap.wrap(n, 10))) for n in d["Jenis Produk"]]
+        fig = go.Figure(go.Bar(
+            x=nama, y=d["T"], marker_color=[BLUE if i == 0 else GRAY for i in range(len(d))],
+            text=[("%.1f" % (v / 1e6)).replace(".", ",") for v in d["T"]], textposition="outside",
+            customdata=d[["Jenis Produk"]], hovertemplate="<b>%{customdata[0]}</b><br>Penjualan: Rp%{y:,.0f}<extra></extra>"))
+        if len(d) >= 2:
+            jdl = "3 · %s = %s× jenis produk terlaris kedua" % (
+                d.loc[0, "Jenis Produk"].split(" (")[0], ("%.1f" % (d.loc[0, "T"] / d.loc[1, "T"])).replace(".", ","))
+        else:
+            jdl = "3 · Penjualan per jenis produk"
+        rapikan(fig, jdl, legend=False)
+        sumbu_jt(fig, d["T"].max() * 1.15)
+        fig.update_xaxes(showgrid=False, tickfont=dict(size=10))
+        catatan_bawah(fig, "Label = Rp juta.", ruang=40)
+        st.plotly_chart(fig, width="stretch", config={"displaylogo": False}, theme=None)
+        j1, j0 = d.iloc[0], d.iloc[-1]
+        if len(d) >= 2:
+            insight("<b>%s</b> menghasilkan %s kali penjualan jenis kedua, %s (%s). Jenis terkecil <b>%s</b> (%s)." % (
+                j1["Jenis Produk"].split(" (")[0], ("%.1f" % (j1["T"] / d.loc[1, "T"])).replace(".", ","),
+                d.loc[1, "Jenis Produk"], jt(d.loc[1, "T"]), j0["Jenis Produk"], jt(j0["T"])))
+        else:
+            insight("Hanya jenis <b>%s</b> pada pilihan ini, total %s." % (j1["Jenis Produk"], jt(j1["T"])))
 
-    # 6
+    # Visual 7 · Batang berkelompok: porsi unit vs porsi nilai per kategori
     with c3:
-        d = grup(p, ["Bulan", "Bulan Urut", "Metode Pembayaran"], T=("Total", "sum")).sort_values("Bulan Urut")
-        fig = px.bar(d, x="Bulan", y="T", color="Metode Pembayaran", barmode="stack",
-                     color_discrete_map={"Transfer": BLUE, "Tunai": ORANGE},
-                     category_orders={"Bulan": [b for b in BULAN if b in set(d["Bulan"])]},
-                     custom_data=["Metode Pembayaran"])
-        fig.update_traces(hovertemplate="<b>%{x}</b><br>%{customdata[0]}: Rp%{y:,.0f}<extra></extra>")
-        rapikan(fig, "6 · Transfer vs tunai per bulan")
-        fig.update_yaxes(title=None, tickformat=",.0s")
-        fig.update_xaxes(title=None)
-        klik(fig, "g6", "f_met", "customdata")
-        mt = d.groupby("Metode Pembayaran")["T"].sum()
-        dom = mt.idxmax()
-        pv = d.pivot_table(index="Bulan", columns="Metode Pembayaran", values="T", aggfunc="sum").fillna(0)
-        ekstra = ""
-        if "Tunai" in pv.columns and len(pv) > 1:
-            ptunai = pv["Tunai"] / pv.sum(axis=1)
-            bt = ptunai.idxmax()
-            ekstra = " Porsi tunai paling besar terjadi pada %s (%s)." % (bt, pct(ptunai[bt]))
-        insight("Pembayaran <b>%s</b> mendominasi dengan %s dari total nilai penjualan.%s" % (dom, pct(mt[dom] / mt.sum()), ekstra))
-
-    c1, c2, c3 = st.columns(3)
-
-    # 7
-    with c1:
-        d = grup(p, "Kategori Produk", U=("Jumlah", "sum"), T=("Total", "sum"))
+        d = grup(p, "Kategori Produk", U=("Jumlah", "sum"), T=("Total", "sum"), N=("ID Transaksi", "count"))
         d["Porsi Unit"] = d["U"] / d["U"].sum()
         d["Porsi Nilai"] = d["T"] / d["T"].sum()
         d["Kategori Produk"] = pd.Categorical(d["Kategori Produk"], KATEGORI, ordered=True)
-        d = d.sort_values("Kategori Produk")
+        d = d.sort_values("Kategori Produk").reset_index(drop=True)
+        d["Kategori Produk"] = d["Kategori Produk"].astype(str)
         fig = go.Figure()
-        fig.add_bar(name="Porsi unit terjual", x=d["Kategori Produk"], y=d["Porsi Unit"], marker_color=GRAY,
-                    text=[pct(v, 0) for v in d["Porsi Unit"]], textposition="outside",
+        fig.add_bar(name="Porsi unit", x=d["Kategori Produk"], y=d["Porsi Unit"], marker_color=GRAY_D,
+                    text=[pct(v) for v in d["Porsi Unit"]], textposition="outside",
                     customdata=d[["U"]], hovertemplate="<b>%{x}</b><br>Porsi unit: %{y:.1%} (%{customdata[0]} unit)<extra></extra>")
         fig.add_bar(name="Porsi nilai penjualan", x=d["Kategori Produk"], y=d["Porsi Nilai"], marker_color=BLUE,
-                    text=[pct(v, 0) for v in d["Porsi Nilai"]], textposition="outside",
+                    text=[pct(v) for v in d["Porsi Nilai"]], textposition="outside",
                     customdata=d[["T"]], hovertemplate="<b>%{x}</b><br>Porsi nilai: %{y:.1%} (Rp%{customdata[0]:,.0f})<extra></extra>")
         rapikan(fig, "7 · Porsi unit vs porsi nilai penjualan per kategori")
-        fig.update_layout(barmode="group")
-        fig.update_yaxes(tickformat=".0%", range=[0, max(d["Porsi Unit"].max(), d["Porsi Nilai"].max()) * 1.25])
+        fig.update_layout(barmode="group", bargap=0.25, legend=dict(orientation="h", x=1, xanchor="right", y=1.0, yanchor="bottom"))
+        fig.update_traces(textfont=dict(size=10))
+        fig.update_yaxes(tickformat=".0%", range=[0, max(d["Porsi Unit"].max(), d["Porsi Nilai"].max()) * 1.2])
+        fig.update_xaxes(showgrid=False)
         st.plotly_chart(fig, width="stretch", config={"displaylogo": False}, theme=None)
         d["selisih"] = d["Porsi Nilai"] - d["Porsi Unit"]
         up, dn = d.loc[d["selisih"].idxmax()], d.loc[d["selisih"].idxmin()]
-        insight("<b>%s</b> hanya %s dari unit tetapi %s dari nilai penjualan, artinya harga per unit tinggi. "
-                "Sebaliknya <b>%s</b> menyumbang %s unit namun %s nilai." % (
+        dn_rata = dn["U"] / dn["N"] if dn["N"] else 0
+        insight("<b>%s</b> menyumbang %s unit tetapi hanya %s nilai penjualan, sedangkan <b>%s</b> menyumbang %s unit dan %s nilai. "
+                "%s dibeli rata-rata %s unit per transaksi." % (
+                    dn["Kategori Produk"], pct(dn["Porsi Unit"]), pct(dn["Porsi Nilai"]),
                     up["Kategori Produk"], pct(up["Porsi Unit"]), pct(up["Porsi Nilai"]),
-                    dn["Kategori Produk"], pct(dn["Porsi Unit"]), pct(dn["Porsi Nilai"])))
+                    dn["Kategori Produk"], ("%.1f" % dn_rata).replace(".", ",")))
 
-    # 8
-    with c2:
-        d = grup(p, ["Saluran Penjualan", "Metode Pembayaran"], N=("ID Transaksi", "count"))
-        fig = px.bar(d, x="Saluran Penjualan", y="N", color="Metode Pembayaran", barmode="group", text="N",
-                     color_discrete_map={"Transfer": BLUE, "Tunai": ORANGE})
-        fig.update_traces(hovertemplate="<b>%{x}</b><br>%{fullData.name}: %{y} transaksi<extra></extra>", textposition="outside")
-        rapikan(fig, "8 · Transaksi per saluran dan metode")
-        fig.update_xaxes(title=None)
-        fig.update_yaxes(title=None)
-        st.plotly_chart(fig, width="stretch", config={"displaylogo": False}, theme=None)
-        b = d.loc[d["N"].idxmax()]
-        insight("Kombinasi tersering adalah <b>%s</b> dengan <b>%s</b>: %s transaksi (%s dari seluruh transaksi)." % (
-            b["Saluran Penjualan"], b["Metode Pembayaran"], ribuan(b["N"]), pct(b["N"] / d["N"].sum())))
+    st.markdown("##### Di mana dan lewat jalur apa penjualan terjadi?")
+    c1, c2, c3, c4 = st.columns(4)
 
-    # 9
-    with c3:
-        d = grup(p, ["Kecamatan", "Kategori Produk"], T=("Total", "sum"))
-        z = d.pivot(index="Kecamatan", columns="Kategori Produk", values="T").reindex(index=KECAMATAN, columns=KATEGORI).fillna(0)
-        teks = [[jt(v) if v else "" for v in row] for row in z.values]
-        fig = go.Figure(go.Heatmap(
-            z=z.values, x=list(z.columns), y=list(z.index), colorscale=skala, text=teks, texttemplate="%{text}",
-            hovertemplate="<b>%{y}</b> · %{x}<br>Penjualan: Rp%{z:,.0f}<extra></extra>", colorbar=dict(title="Rp", thickness=10)))
-        rapikan(fig, "9 · Penjualan kecamatan × kategori produk", legend=False)
-        fig.update_yaxes(autorange="reversed", gridcolor="white")
-        fig.update_xaxes(gridcolor="white")
-        st.plotly_chart(fig, width="stretch", config={"displaylogo": False}, theme=None)
-        zs = z.stack()
-        (kc, kt), vv = zs.idxmax(), zs.max()
-        insight("Sel terbesar: <b>%s</b> untuk kategori <b>%s</b> dengan %s (%s dari total). "
-                "Sel kosong berarti belum ada transaksi pada kombinasi itu." % (kc, kt, jt(vv), pct(vv / total)))
-
-    c1 = st.container()
-
-    # 10
+    # Visual 4 · Peta koroplet: penjualan per kecamatan
     with c1:
-        h = grup(p, ["Hari", "Hari Urut"], T=("Total", "sum")).sort_values("Hari Urut")
-        h["N"] = h["Hari"].map(kal.groupby("Hari").size())
-        h["Rata"] = h["T"] / h["N"]
-        fig = go.Figure(go.Bar(
-            x=h["Hari"], y=h["Rata"], marker_color=[ORANGE if v == h["Rata"].max() else BLUE for v in h["Rata"]],
-            text=[jt(v) for v in h["Rata"]], textposition="outside",
-            hovertemplate="<b>%{x}</b><br>Rata-rata per hari: Rp%{y:,.0f}<extra></extra>"))
-        rapikan(fig, "10 · Rata-rata penjualan per hari dalam seminggu", legend=False)
-        fig.update_xaxes(categoryorder="array", categoryarray=HARI)
-        fig.update_yaxes(range=[0, h["Rata"].max() * 1.2], tickformat=",.0s")
+        pk = grup(p, "Kecamatan", T=("Total", "sum")).merge(K[["Kecamatan", "Nama Peta", "Penduduk 2024"]], on="Kecamatan")
+        pk = pk[pk["T"] > 0]
+        pk["Per Jiwa"] = pk["T"] / pk["Penduduk 2024"]
+        per_peta = pk.groupby("Nama Peta")["T"].sum()
+        vmax = max(per_peta.max(), 1)
+        tot_kec = pk["T"].sum()
+        skala = [[0, "#CDE2FB"], [0.333, "#6DA7EC"], [0.667, "#2A78D6"], [1, "#104281"]]
+
+        def warna_peta(nama):
+            return px.colors.sample_colorscale(skala, [per_peta[nama] / vmax])[0] if nama in per_peta.index else "#F1F0EC"
+
+        fig = go.Figure()
+        for nama, cincin in PETA.items():
+            if nama in per_peta.index:
+                baris = pk[pk["Nama Peta"] == nama]
+                tip = "<br>".join("%s: %s (%s)" % (r["Kecamatan"], jt(r["T"]), pct(r["T"] / tot_kec)) for _, r in baris.iterrows())
+                hover = "<b>%s</b><br>%s<extra></extra>" % (nama, tip)
+            else:
+                hover = "<b>%s</b><br>belum ada transaksi<extra></extra>" % nama
+            for r in cincin:
+                fig.add_trace(go.Scatter(x=[q[0] for q in r], y=[q[1] for q in r], mode="lines", fill="toself",
+                                         fillcolor=warna_peta(nama), line=dict(color="white", width=0.6),
+                                         hoveron="fills", hovertemplate=hover, showlegend=False))
+        urut = pk.sort_values("T", ascending=False).reset_index(drop=True)
+        rapikan(fig, "4 · %s terbesar: %s penjualan" % (urut.loc[0, "Kecamatan"], pct(urut.loc[0, "T"] / tot_kec)),
+                tinggi=TINGGI_B3, legend=False, lebar=JUDUL_SEMPIT)
+        fig.update_xaxes(visible=False, range=[115.45, 116.62], domain=[0, 0.42], scaleanchor="y", scaleratio=1)
+        fig.update_yaxes(visible=False, range=[-4.80, -2.25])
+        # Daftar kecamatan di samping peta (sama seperti visual 4 di laporan)
+        shapes, notes = [], []
+        for i, r in urut.iterrows():
+            yy = 0.95 - i * 0.135
+            shapes.append(dict(type="rect", xref="paper", yref="paper", x0=0.46, x1=0.50, y0=yy - 0.03, y1=yy + 0.03,
+                               fillcolor=warna_peta(r["Nama Peta"]), line=dict(width=0)))
+            notes.append(dict(xref="paper", yref="paper", x=0.53, y=yy + 0.026, xanchor="left", showarrow=False,
+                              text=("<b>%s</b>" if i == 0 else "%s") % r["Kecamatan"], font=dict(size=10, color=INK)))
+            notes.append(dict(xref="paper", yref="paper", x=0.53, y=yy - 0.03, xanchor="left", showarrow=False,
+                              text="%s (%s) · Rp%s/jiwa" % (jt(r["T"]), pct(r["T"] / tot_kec), ribuan(r["Per Jiwa"])),
+                              font=dict(size=8.5, color=INK2)))
+        fig.update_layout(shapes=shapes, annotations=list(fig.layout.annotations) + notes)
+        catatan_bawah(fig, "Warna = total penjualan. Abu-abu = belum ada transaksi. P. Laut Sigam belum terpisah di peta GADM, "
+                           "warnanya digabung dengan P. Laut Utara.")
         st.plotly_chart(fig, width="stretch", config={"displaylogo": False}, theme=None)
-        hb, hk = h.loc[h["Rata"].idxmax()], h.loc[h["Rata"].idxmin()]
-        insight("Hari terbaik <b>%s</b> dengan rata-rata %s per hari, hari terendah <b>%s</b> (%s). "
-                "Rata-rata dihitung dari total penjualan dibagi jumlah hari kalender yang bersangkutan." % (
-                    hb["Hari"], jt(hb["Rata"], 2), hk["Hari"], jt(hk["Rata"], 2)))
+        insight("<b>%s</b> terbesar (%s; %s)%s. Terkecil <b>%s</b> (%s)." % (
+            urut.loc[0, "Kecamatan"], jt(urut.loc[0, "T"]), pct(urut.loc[0, "T"] / tot_kec),
+            (", diikuti %s" % " dan ".join("%s (%s)" % (r["Kecamatan"], jt(r["T"])) for _, r in urut.iloc[1:3].iterrows())) if len(urut) > 1 else "",
+            urut.iloc[-1]["Kecamatan"], jt(urut.iloc[-1]["T"])))
+
+    # Visual 9 · Peta panas: komposisi kategori di tiap kecamatan (tiap baris = 100%)
+    with c2:
+        pv = p.pivot_table(index="Kecamatan", columns="Kategori Produk", values="Total", aggfunc="sum", fill_value=0)
+        pv = pv.reindex(columns=[k for k in KATEGORI if k in pv.columns])
+        pv = pv.loc[pv.sum(axis=1).sort_values(ascending=False).index]
+        pr = pv.div(pv.sum(axis=1), axis=0)
+        fig = go.Figure(go.Heatmap(
+            z=pr.values, x=list(pr.columns), y=list(pr.index), zmin=0, zmax=0.8, showscale=False, xgap=2, ygap=2,
+            colorscale=[[0, "#F4F8FE"], [0.5, "#86B6EF"], [1, "#1C5CAB"]],
+            text=[["%d" % round(v * 100) for v in row] for row in pr.values], texttemplate="%{text}", textfont=dict(size=11),
+            customdata=pv.values, hovertemplate="<b>%{y}</b> · %{x}<br>%{z:.1%} dari penjualan kecamatan<br>Rp%{customdata:,.0f}<extra></extra>"))
+        rapikan(fig, "9 · Komposisi kategori di tiap kecamatan (tiap baris = 100%)", tinggi=TINGGI_B3, legend=False, lebar=JUDUL_SEMPIT)
+        fig.update_yaxes(autorange="reversed", showgrid=False, ticks="")
+        fig.update_xaxes(showgrid=False, side="bottom", ticks="")
+        catatan_bawah(fig, "Angka = % nilai penjualan di dalam tiap kecamatan.")
+        st.plotly_chart(fig, width="stretch", config={"displaylogo": False}, theme=None)
+        if "Setelan" in pr.columns and len(pr):
+            s = pr["Setelan"]
+            teks = "Setelan menjadi kategori terbesar di %s dari %s kecamatan dengan porsi %d–%d%%; tertinggi di %s (%d%%)." % (
+                int((pr.idxmax(axis=1) == "Setelan").sum()), len(pr), round(s.min() * 100), round(s.max() * 100), s.idxmax(), round(s.max() * 100))
+            if "Bros" in pr.columns and len(pr) > 1:
+                teks += " Bros paling menonjol di %s (%d%%)." % (pr["Bros"].idxmax(), round(pr["Bros"].max() * 100))
+        else:
+            kc, kt = pr.stack().idxmax()
+            teks = "Porsi terbesar: <b>%s</b> di <b>%s</b> (%s)." % (kt, kc, pct(pr.loc[kc, kt]))
+        insight(teks)
+
+    # Visual 5 · Diagram donat: porsi penjualan per saluran
+    with c3:
+        d = grup(p, "Saluran Penjualan", T=("Total", "sum")).sort_values("T", ascending=False).reset_index(drop=True)
+        tot_s = d["T"].sum()
+        WARNA_SAL = {"WhatsApp": AQUA, "Via Pengurus BKMT": GRAY_D, "Langsung": GRAY}
+        cols = [WARNA_SAL.get(n, BLUE) for n in d["Saluran Penjualan"]]
+        fig = go.Figure(go.Pie(
+            labels=d["Saluran Penjualan"], values=d["T"], hole=0.62, sort=False, direction="clockwise", rotation=0,
+            marker=dict(colors=cols, line=dict(color="white", width=2)), textinfo="none", domain=dict(x=[0, 0.5], y=[0.05, 0.95]),
+            hovertemplate="<b>%{label}</b><br>Rp%{value:,.0f} (%{percent})<extra></extra>"))
+        rapikan(fig, "5 · %s saluran terbesar: %s penjualan" % (d.loc[0, "Saluran Penjualan"], pct(d.loc[0, "T"] / tot_s)),
+                tinggi=TINGGI_B3, legend=False, lebar=JUDUL_SEMPIT)
+        shapes = []
+        notes = [dict(x=0.25, y=0.5, xref="paper", yref="paper", showarrow=False, xanchor="center",
+                      text="<b>%s</b><br><span style='font-size:10px;color:%s'>total</span>" % (jt(tot_s), INK2), font=dict(size=13, color=INK))]
+        for i, r in d.iterrows():
+            yy = 0.72 - i * 0.24
+            shapes.append(dict(type="rect", xref="paper", yref="paper", x0=0.56, x1=0.60, y0=yy - 0.035, y1=yy + 0.035,
+                               fillcolor=cols[i], line=dict(width=0)))
+            notes.append(dict(xref="paper", yref="paper", x=0.63, y=yy + 0.03, xanchor="left", showarrow=False,
+                              text=("<b>%s</b>" if i == 0 else "%s") % r["Saluran Penjualan"], font=dict(size=11, color=INK)))
+            notes.append(dict(xref="paper", yref="paper", x=0.63, y=yy - 0.035, xanchor="left", showarrow=False,
+                              text="%s · %s" % (pct(r["T"] / tot_s), jt(r["T"])), font=dict(size=10, color=INK2)))
+        fig.update_layout(shapes=shapes, annotations=list(fig.layout.annotations) + notes)
+        klik(fig, "g5", "f_sal", "label")
+        insight("<b>%s</b> menjadi saluran terbesar dengan %s (%s)%s." % (
+            d.loc[0, "Saluran Penjualan"], jt(d.loc[0, "T"]), pct(d.loc[0, "T"] / tot_s),
+            (", diikuti " + " dan ".join("%s (%s)" % (r["Saluran Penjualan"], pct(r["T"] / tot_s)) for _, r in d.iloc[1:].iterrows())) if len(d) > 1 else ""))
+
+    # Visual 8 · Batang bertumpuk 100%: metode pembayaran di setiap saluran
+    with c4:
+        URUT_SAL = ["WhatsApp", "Via Pengurus BKMT", "Langsung"]
+        pv = p.pivot_table(index="Saluran Penjualan", columns="Metode Pembayaran", values="ID Transaksi", aggfunc="count", fill_value=0)
+        pv = pv.reindex([s for s in URUT_SAL if s in pv.index] + [s for s in pv.index if s not in URUT_SAL])
+        pr = pv.div(pv.sum(axis=1), axis=0)
+        fig = go.Figure()
+        for mtd in [m for m in ("Transfer", "Tunai") if m in pr.columns] + [m for m in pr.columns if m not in ("Transfer", "Tunai")]:
+            fig.add_bar(name=mtd, y=list(pr.index), x=pr[mtd].values, orientation="h",
+                        marker=dict(color={"Transfer": BLUE, "Tunai": ORANGE}.get(mtd, GRAY_D), line=dict(color="white", width=1.5)),
+                        text=[pct(v) if v > 0.06 else "" for v in pr[mtd].values], textposition="inside", insidetextanchor="middle",
+                        textfont=dict(color="white", size=11), customdata=pv[mtd].values,
+                        hovertemplate="<b>%{y}</b><br>" + mtd + ": %{x:.1%} (%{customdata} transaksi)<extra></extra>")
+        rapikan(fig, "8 · Metode bayar di tiap saluran (% transaksi)", tinggi=TINGGI_B3, lebar=JUDUL_SEMPIT)
+        fig.update_layout(barmode="stack", bargap=0.45, legend=dict(orientation="h", x=0.5, xanchor="center", y=-0.12, traceorder="normal"))
+        fig.update_xaxes(range=[0, 1.001], tickvals=[0, .2, .4, .6, .8, 1], tickformat=".0%", showgrid=False)
+        fig.update_yaxes(autorange="reversed", showgrid=False)
+        klik(fig, "g8", "f_sal", "y")
+        bagian = []
+        for s in pr.index:
+            mdom = pr.loc[s].idxmax()
+            bagian.append("%s transaksi %s dibayar %s" % (pct(pr.loc[s, mdom]), s, mdom.lower()))
+        insight("Sebanyak " + ", ".join(bagian) + ".")
 
 # ------------------------------------------------------------------ tab data
 with tab_data:
