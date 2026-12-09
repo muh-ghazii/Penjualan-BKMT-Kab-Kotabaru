@@ -426,16 +426,20 @@ with tab_dash:
 
         fig = go.Figure()
         for nama, cincin in PETA.items():
+            # Catatan: untuk hoveron="fills" Plotly mengabaikan hovertemplate dan hanya menampilkan NAMA trace
+            # (muncul "trace 77" bila kosong). Karena itu isi tooltip dimasukkan ke properti name.
             if nama in per_peta.index:
-                baris = pk[pk["Nama Peta"] == nama]
-                tip = "<br>".join("%s: %s (%s)" % (r["Kecamatan"], jt(r["T"]), pct(r["T"] / tot_kec)) for _, r in baris.iterrows())
-                hover = "<b>%s</b><br>%s<extra></extra>" % (nama, tip)
+                baris = pk[pk["Nama Peta"] == nama].sort_values("T", ascending=False)
+                tip = "<br>".join("<b>%s</b><br>%s · %s · Rp%s/jiwa" % (
+                    r["Kecamatan"], jt(r["T"]), pct(r["T"] / tot_kec), ribuan(r["Per Jiwa"])) for _, r in baris.iterrows())
             else:
-                hover = "<b>%s</b><br>belum ada transaksi<extra></extra>" % nama
+                tip = "<b>%s</b><br>belum ada transaksi" % nama
             for r in cincin:
                 fig.add_trace(go.Scatter(x=[q[0] for q in r], y=[q[1] for q in r], mode="lines", fill="toself",
                                          fillcolor=warna_peta(nama), line=dict(color="white", width=0.6),
-                                         hoveron="fills", hovertemplate=hover, showlegend=False))
+                                         hoveron="fills", name=tip, hoverinfo="name",
+                                         hoverlabel=dict(namelength=-1, bgcolor="white", font=dict(color=INK, size=12)),
+                                         showlegend=False))
         urut = pk.sort_values("T", ascending=False).reset_index(drop=True)
         rapikan(fig, "4 · Peta Penjualan per Kecamatan",
                 tinggi=TINGGI_B3, legend=False, lebar=JUDUL_SEMPIT)
@@ -447,9 +451,9 @@ with tab_dash:
             yy = 0.95 - i * 0.135
             shapes.append(dict(type="rect", xref="paper", yref="paper", x0=0.46, x1=0.50, y0=yy - 0.03, y1=yy + 0.03,
                                fillcolor=warna_peta(r["Nama Peta"]), line=dict(width=0)))
-            notes.append(dict(xref="paper", yref="paper", x=0.53, y=yy + 0.026, xanchor="left", showarrow=False,
+            notes.append(dict(xref="paper", yref="paper", x=0.53, y=yy + 0.026, xanchor="left", yanchor="middle", showarrow=False,
                               text=("<b>%s</b>" if i == 0 else "%s") % r["Kecamatan"], font=dict(size=10, color=INK)))
-            notes.append(dict(xref="paper", yref="paper", x=0.53, y=yy - 0.03, xanchor="left", showarrow=False,
+            notes.append(dict(xref="paper", yref="paper", x=0.53, y=yy - 0.03, xanchor="left", yanchor="middle", showarrow=False,
                               text="%s (%s) · Rp%s/jiwa" % (jt(r["T"]), pct(r["T"] / tot_kec), ribuan(r["Per Jiwa"])),
                               font=dict(size=8.5, color=INK2)))
         fig.update_layout(shapes=shapes, annotations=list(fig.layout.annotations) + notes)
@@ -507,9 +511,9 @@ with tab_dash:
             yy = 0.72 - i * 0.24
             shapes.append(dict(type="rect", xref="paper", yref="paper", x0=0.56, x1=0.60, y0=yy - 0.035, y1=yy + 0.035,
                                fillcolor=cols[i], line=dict(width=0)))
-            notes.append(dict(xref="paper", yref="paper", x=0.63, y=yy + 0.03, xanchor="left", showarrow=False,
+            notes.append(dict(xref="paper", yref="paper", x=0.63, y=yy + 0.03, xanchor="left", yanchor="middle", showarrow=False,
                               text=("<b>%s</b>" if i == 0 else "%s") % r["Saluran Penjualan"], font=dict(size=11, color=INK)))
-            notes.append(dict(xref="paper", yref="paper", x=0.63, y=yy - 0.035, xanchor="left", showarrow=False,
+            notes.append(dict(xref="paper", yref="paper", x=0.63, y=yy - 0.035, xanchor="left", yanchor="middle", showarrow=False,
                               text="%s · %s" % (pct(r["T"] / tot_s), jt(r["T"])), font=dict(size=10, color=INK2)))
         fig.update_layout(shapes=shapes, annotations=list(fig.layout.annotations) + notes)
         klik(fig, "g5", "f_sal", "label")
